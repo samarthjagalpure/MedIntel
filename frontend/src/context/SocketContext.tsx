@@ -129,7 +129,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (socketRef.current?.connected) return;
 
         console.log('🔌 [Socket] Connecting for user:', user.username);
-        const newSocket = io('http://localhost:5000', {
+        const newSocket = io(import.meta.env.VITE_API_URL, {
             transports: ['websocket'],
             reconnection: true
         });

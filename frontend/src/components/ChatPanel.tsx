@@ -3,7 +3,7 @@ import axios from 'axios';
 import VoiceRecorder from './telemedicine/VoiceRecorder';
 import VoiceMessage from './telemedicine/VoiceMessage';
 
-const API = 'http://localhost:5000/api';
+const API = `${import.meta.env.VITE_API_URL}/api`;
 
 interface ChatPanelProps {
     caseId: string;

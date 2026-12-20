@@ -3,7 +3,7 @@ import axios from 'axios';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import ChatPanel from './ChatPanel';
 
-const API = 'http://localhost:5000/api';
+const API = `${import.meta.env.VITE_API_URL}/api`;
 
 const SpecialistReview = () => {
     const { id } = useParams();
@@ -98,7 +98,7 @@ const SpecialistReview = () => {
                                         <div key={i} className="p-3 bg-white/5 border border-white/10 rounded-xl">
                                             <div className="flex items-center justify-between mb-2">
                                                 <span className="text-white text-xs font-medium truncate max-w-[150px]" title={a.originalName}>{a.originalName}</span>
-                                                <a href={`http://localhost:5000/uploads/${a.filename}`} download={a.originalName} target="_blank" rel="noreferrer"
+                                                <a href={`${import.meta.env.VITE_API_URL}/uploads/${a.filename}`} download={a.originalName} target="_blank" rel="noreferrer"
                                                     className="px-3 py-1 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 text-[10px] font-bold rounded-lg transition border border-cyan-500/20">
                                                     Download
                                                 </a>

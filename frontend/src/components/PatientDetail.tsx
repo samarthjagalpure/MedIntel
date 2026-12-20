@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import axios from 'axios';
 
-const API = 'http://localhost:5000/api';
+const API = `${import.meta.env.VITE_API_URL}/api`;
 
 interface Document {
     filename: string;
@@ -70,7 +70,7 @@ const PatientDetail = () => {
             try {
                 const ocrForm = new FormData();
                 ocrForm.append('file', file);
-                const ocrRes = await axios.post('http://localhost:8000/ocr', ocrForm, { headers: { 'Content-Type': 'multipart/form-data' } });
+                const ocrRes = await axios.post(`${import.meta.env.VITE_AI_SERVICE_URL}/api/ocr/extract`, ocrForm, { headers: { 'Content-Type': 'multipart/form-data' } });
                 setOcrResult(ocrRes.data.text);
             } catch { setOcrResult('OCR service unavailable. Text will be extracted when service is online.'); }
         } catch (err) { console.error(err); alert('Upload failed'); }

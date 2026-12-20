@@ -7,7 +7,7 @@ import CallButton from './telemedicine/CallButton';
 import CallModal from './telemedicine/CallModal';
 import ChatPanel from './ChatPanel';
 
-const API = 'http://localhost:5000/api';
+const API = `${import.meta.env.VITE_API_URL}/api`;
 
 const CaseDetail = () => {
     const { id } = useParams();
@@ -367,7 +367,7 @@ const CaseDetail = () => {
                                             <div className="flex justify-between items-center mb-1">
                                                 <span className="text-white text-xs font-medium truncate max-w-[120px]" title={doc.originalName}>{doc.originalName}</span>
                                                 <div className="flex gap-2">
-                                                    <a href={`http://localhost:5000/uploads/${doc.filename}`} download={doc.originalName} target="_blank" rel="noreferrer"
+                                                    <a href={`${import.meta.env.VITE_API_URL}/uploads/${doc.filename}`} download={doc.originalName} target="_blank" rel="noreferrer"
                                                         className="px-2 py-0.5 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 text-[10px] font-bold rounded transition border border-cyan-500/20">
                                                         Download
                                                     </a>

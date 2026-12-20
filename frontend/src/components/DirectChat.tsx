@@ -7,7 +7,7 @@ import CallModal from './telemedicine/CallModal';
 import VoiceRecorder from './telemedicine/VoiceRecorder';
 import VoiceMessage from './telemedicine/VoiceMessage';
 
-const API = 'http://localhost:5000/api';
+const API = `${import.meta.env.VITE_API_URL}/api`;
 
 interface Message {
     id: string;

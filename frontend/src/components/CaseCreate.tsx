@@ -6,7 +6,7 @@ import { VoiceRecorder } from './voice/VoiceRecorder';
 import { ExtractedData } from '../services/VoiceProcessor';
 import { useTranslation } from 'react-i18next';
 
-const API = 'http://localhost:5000/api';
+const API = `${import.meta.env.VITE_API_URL}/api`;
 
 const COMMON_SYMPTOMS = [
     { key: "symptomFever", label: "Fever" },
