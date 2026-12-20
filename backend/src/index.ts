@@ -35,7 +35,7 @@ const io = new Server(server, {
 });
 setIO(io);
 
-const PORT = process.env.PORT || 5000;
+const PORT = Number(process.env.PORT) || 5000;
 
 // Middleware
 app.use(cors());
@@ -97,10 +97,12 @@ app.post('/api/sos/global', authMiddleware, async (req: AuthRequest, res: Respon
 
 // Health check
 app.get('/', (req, res) => {
-    res.json({
+    const dbConnected = mongoose.connection.readyState === 1;
+    res.status(dbConnected ? 200 : 503).json({
         service: 'MedIntel CDSS Backend',
         version: '2.0.0',
-        status: 'running',
+        status: dbConnected ? 'running' : 'degraded',
+        database: dbConnected ? 'connected' : 'disconnected',
         endpoints: ['/api/auth', '/api/patients', '/api/cases', '/api/notifications', '/api/specialist']
     });
 });
@@ -112,9 +114,13 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 });
 
 // Database Connection
-mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/medintel')
-    .then(() => console.log('✅ MongoDB Connected'))
-    .catch(err => console.error('❌ MongoDB Connection Error:', err));
+console.log('Connecting to MongoDB...');
+mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/medintel', {
+    serverSelectionTimeoutMS: 10000,
+    connectTimeoutMS: 10000
+})
+    .then(() => console.log('MongoDB Connected Successfully'))
+    .catch(err => console.error('MongoDB Connection Error:', err.name));
 
 // Socket IO Logic
 io.on('connection', (socket) => {
@@ -268,7 +274,14 @@ io.on('connection', (socket) => {
 
 export { io };
 
-server.listen(PORT, () => {
-    console.log(`🏥 MedIntel CDSS Backend running on port ${PORT}`);
-    console.log(`   Routes: /api/auth, /api/patients, /api/cases, /api/notifications, /api/specialist, /api/sos`);
+server.on('error', (err) => {
+    console.error('Server startup error:', err);
+    process.exit(1);
+});
+
+console.log(`Starting MedIntel Backend on port ${PORT}...`);
+server.listen(PORT, '0.0.0.0', () => {
+    console.log('MedIntel Backend started successfully');
+    console.log(`Listening on 0.0.0.0:${PORT}`);
+    console.log('Health check available at /');
 });
