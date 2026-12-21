@@ -130,7 +130,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         console.log('🔌 [Socket] Connecting for user:', user.username);
         const newSocket = io(import.meta.env.VITE_API_URL, {
-            transports: ['websocket'],
+            transports: ['polling', 'websocket'],
             reconnection: true
         });
 

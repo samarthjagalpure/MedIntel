@@ -1,9 +1,11 @@
 export class WebRTCService {
     private peerConnection: RTCPeerConnection | null = null;
+    private pendingCandidates: RTCIceCandidateInit[] = [];
     private localStream: MediaStream | null = null;
     private config: RTCConfiguration = {
         iceServers: [
-            { urls: 'stun:stun.l.google.com:19302' }
+            { urls: 'stun:stun.l.google.com:19302' },
+            ...(import.meta.env.VITE_TURN_URL ? [{ urls: import.meta.env.VITE_TURN_URL, username: import.meta.env.VITE_TURN_USERNAME, credential: import.meta.env.VITE_TURN_CREDENTIAL }] : [])
         ]
     };
 
@@ -54,6 +56,7 @@ export class WebRTCService {
     async createAnswer(offer: RTCSessionDescriptionInit): Promise<RTCSessionDescriptionInit> {
         if (!this.peerConnection) this.createPeerConnection();
         await this.peerConnection!.setRemoteDescription(new RTCSessionDescription(offer));
+        await this.flushCandidates();
         const answer = await this.peerConnection!.createAnswer();
         await this.peerConnection!.setLocalDescription(answer);
         return answer;
@@ -62,16 +65,25 @@ export class WebRTCService {
     async setRemoteAnswer(answer: RTCSessionDescriptionInit) {
         if (this.peerConnection) {
             await this.peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+            await this.flushCandidates();
         }
     }
 
     async addIceCandidate(candidate: RTCIceCandidateInit) {
-        if (this.peerConnection) {
-            await this.peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+        if (!this.peerConnection?.remoteDescription) {
+            this.pendingCandidates.push(candidate);
+            return;
         }
+        await this.peerConnection.addIceCandidate(candidate);
+    }
+
+    private async flushCandidates() {
+        const candidates = this.pendingCandidates.splice(0);
+        for (const candidate of candidates) await this.addIceCandidate(candidate);
     }
 
     close() {
+        this.pendingCandidates = [];
         if (this.localStream) {
             this.localStream.getTracks().forEach(track => track.stop());
             this.localStream = null;

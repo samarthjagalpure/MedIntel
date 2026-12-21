@@ -77,7 +77,9 @@ const DirectChat = () => {
     useEffect(() => {
         if (!socket || !userId) return;
 
-        socket.emit('join_call', { targetUserId: userId, userId: me.id });
+        const joinCall = () => socket.emit('join_call', { targetUserId: userId, userId: me.id });
+        socket.on('connect', joinCall);
+        if (socket.connected) joinCall();
 
         const handleDM = (msg: Message) => {
             if (
@@ -101,11 +103,11 @@ const DirectChat = () => {
         });
 
         socket.on('call_answered', async (data: { answer: any }) => {
-            await webrtcService.setRemoteAnswer(data.answer);
+            try { await webrtcService.setRemoteAnswer(data.answer); } catch (err) { console.error("Call answer failed", err); }
         });
 
         socket.on('ice_candidate', async (data: { candidate: any }) => {
-            await webrtcService.addIceCandidate(data.candidate);
+            try { await webrtcService.addIceCandidate(data.candidate); } catch (err) { console.error("ICE exchange failed", err); }
         });
 
         socket.on('call_ended', () => {
@@ -119,6 +121,7 @@ const DirectChat = () => {
 
         return () => {
             socket.off('direct_message', handleDM);
+            socket.off('connect', joinCall);
             socket.off('incoming_call');
             socket.off('call_answered');
             socket.off('ice_candidate');
@@ -132,6 +135,7 @@ const DirectChat = () => {
     }, [messages]);
 
     const handleStartCall = async (type: 'audio' | 'video') => {
+        if (!socket?.connected) { alert('Call server disconnected. Please retry.'); return; }
         try {
             setCallType(type);
             setIsIncoming(false);
@@ -143,7 +147,10 @@ const DirectChat = () => {
             const offer = await webrtcService.createOffer();
             socket?.emit('call_user', { targetUserId: userId, offer, callerId: me.id, callType: type });
         } catch (err) {
-            alert('Could not start call: Media access denied');
+            webrtcService.close();
+            setLocalStream(null);
+            setRemoteStream(null);
+            alert('Could not start call: ' + (err instanceof Error ? err.message : String(err)));
             setCallModalOpen(false);
         }
     };
@@ -154,6 +161,7 @@ const DirectChat = () => {
             setLocalStream(stream);
 
             const answer = await webrtcService.createAnswer(pendingOffer);
+            setIsIncoming(false);
             socket?.emit('answer_call', { targetUserId: userId, userId: me.id, answer });
             setPendingOffer(null);
         } catch (err) {
