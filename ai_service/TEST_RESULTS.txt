@@ -1,0 +1,31 @@
+test_health (test_ocr.ServiceTests.test_health) ... INFO:httpx:HTTP Request: GET http://testserver/health "HTTP/1.1 200 OK"
+INFO:httpx:HTTP Request: GET http://testserver/ "HTTP/1.1 200 OK"
+ok
+test_invalid (test_ocr.ServiceTests.test_invalid) ... INFO:services.ocr_service:OCR request started
+INFO:services.ocr_service:Tesseract version: 5.5.0
+ERROR:services.ocr_service:OCR failed. Error type: UnidentifiedImageError
+INFO:httpx:HTTP Request: POST http://testserver/ocr "HTTP/1.1 422 Unprocessable Entity"
+INFO:httpx:HTTP Request: POST http://testserver/ocr "HTTP/1.1 415 Unsupported Media Type"
+INFO:services.ocr_service:OCR request started
+INFO:services.ocr_service:Tesseract version: 5.5.0
+WARNING:services.ocr_service:No readable text detected
+INFO:httpx:HTTP Request: POST http://testserver/ocr "HTTP/1.1 422 Unprocessable Entity"
+ok
+test_ocr (test_ocr.ServiceTests.test_ocr) ... INFO:services.ocr_service:OCR request started
+INFO:services.ocr_service:Tesseract version: 5.5.0
+INFO:services.ocr_service:OCR successful. Characters extracted: 153
+INFO:httpx:HTTP Request: POST http://testserver/ocr "HTTP/1.1 200 OK"
+INFO:services.ocr_service:OCR request started
+INFO:services.ocr_service:Tesseract version: 5.5.0
+INFO:services.ocr_service:OCR successful. Characters extracted: 153
+INFO:httpx:HTTP Request: POST http://testserver/api/ocr/extract "HTTP/1.1 200 OK"
+ok
+test_other_routes (test_ocr.ServiceTests.test_other_routes) ... INFO:httpx:HTTP Request: POST http://testserver/extract-patient-info "HTTP/1.1 200 OK"
+INFO:httpx:HTTP Request: POST http://testserver/nlp_query "HTTP/1.1 200 OK"
+INFO:httpx:HTTP Request: POST http://testserver/analyze-case "HTTP/1.1 200 OK"
+ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 1.090s
+
+OK

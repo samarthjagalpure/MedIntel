@@ -23,41 +23,36 @@ class MedicalDataExtractor:
         # Normalize Hindi digits first
         text = MedicalDataExtractor._normalize_hindi_digits(text)
         ocr_lower = text.lower()
-        print("\n--- [DEBUG] EXTRACTION START ---")
         
         # 1. Vitals Extraction (Multi-modal & Multilingual)
         vitals = {"bp": "", "hr": "", "temp": "", "spo2": ""}
         
         # BP Case: "BP is 120/80", "120/80 mmHg", "रक्तचाप 120/80"
-        bp_match = re.search(r'(?i)(?:bp|blood\s?pressure|रक्तचाप|बीपी)[:\s]*(?:is|at|है)?[:\s]*(\d{2,3})[\s/]+(\d{2,3})|(\d{2,3})\s?/\s?(\d{2,3})', text)
+        bp_match = re.search(r'(?i)(?:bp|blood\s?pressure|रक्तचाप|बीपी)[:\s]*(?:is|at|है)?[:\s]*(\d{2,3})[\s/]+(\d{2,3})|(\d{2,3})\s?/\s?(\d{2,3})\s*mmHg\b', text)
         if bp_match:
             groups = bp_match.groups()
             if groups[0] and groups[1]: vitals["bp"] = f"{groups[0]}/{groups[1]}"
             elif groups[2] and groups[3]: vitals["bp"] = f"{groups[2]}/{groups[3]}"
         
         # Heart Rate: "HR 72", "Heart rate is 72", "Pulse 72", "72 bpm", "हृदय गति 72"
-        hr_match = re.search(r'(?i)(?:heart\s?rate|pulse|hr|beats|हृदय\s?गति|धड़कन|पल्स)[:\s]*(?:is|at|है)?[:\s]*(\d{2,3})|(\d{2,3})\s?(?:bpm|heartrate|pulse|hr|beats)', ocr_lower)
+        hr_match = re.search(r'(?i)(?:heart\s?rate|pulse(?:\s+rate)?|hr|beats|हृदय\s?गति|धड़कन|पल्स)[:\s]*(?:is|at|है)?[:\s]*(\d{2,3})|(\d{2,3})\s?(?:bpm|heartrate|pulse|hr|beats)', ocr_lower)
         if hr_match: vitals["hr"] = hr_match.group(1) or hr_match.group(2)
         
         # Temp: "Temp 98.6", "Temperature is 99", "98.6 F", "तापमान 98.6"
-        temp_match = re.search(r'(?i)(?:temp|temperature|तापमान|बुखार)[:\s]*(?:is|at|है)?[:\s]*(\d{2,3}\.?\d?)|(\d{2,3}\.?\d?)\s?(?:f|°f|c|फेरेनहाइट|सेल्सियस)', ocr_lower)
+        temp_match = re.search(r'(?i)(?:temperature|temp|तापमान|बुखार)[:\s]*(?:is|at|है)?[:\s]*(\d{2,3}(?:\.\d+)?)|\b(\d{2,3}(?:\.\d+)?)\s?(?:f|°f|c|फेरेनहाइट|सेल्सियस)\b', ocr_lower)
         if temp_match: vitals["temp"] = temp_match.group(1) or temp_match.group(2)
         
         # SpO2: "SpO2 98", "Oxygen is 96%", "98%", "ऑक्सीजन 98"
-        spo2_match = re.search(r'(?i)(?:spo2|saturation|oxygen|ऑक्सीजन|सतृप्ति)[:\s]*(?:is|at|है)?[:\s]*(\d{2,3})|(\d{2,3})\s?%', ocr_lower)
+        spo2_match = re.search(r'(?i)(?:spo2|saturation|oxygen(?: level)?|ऑक्सीजन|सतृप्ति)[:\s]*(?:is|at|है)?[:\s]*(\d{2,3})|(\d{2,3})\s?%', ocr_lower)
         if spo2_match: vitals["spo2"] = spo2_match.group(1) or spo2_match.group(2)
 
         # 2. Demographics (Multi-modal & Multilingual)
         name = ""
         # Handle: "Name is Shreyas", "Patient: Shreyas", "नाम श्रेयस है", "मेरा नाम श्रेयस है"
         # Improved regex to be more greedily matching Hindi names and stop at common verbs/punctuation
-        name_match = re.search(r'(?i)(?:patient name|name|patient|नाम|मेरा नाम)[:\s]*(?:is|है)?[:\s]*([a-zA-Z\u0900-\u097F\s\.]{2,30})', text)
-        if name_match: 
-            raw_name = name_match.group(1).strip()
-            # Clean up trailing verbs like "है" or "अहे" and punctuation
-            clean_name = re.split(r'[\s,।\.!?;हैअहे]', raw_name, 1)[0]
-            if len(clean_name) > 1:
-                name = clean_name.strip()
+        name_match = re.search(r'(?im)(?:\bpatient name\b|\bname\b|\bpatient(?![ \t]+(?:information|id)\b)|मेरा नाम|नाम)[ :\t]*(?:is[ \t]+)?([a-zA-Z\u0900-\u097F][a-zA-Z\u0900-\u097F .\'-]{1,60})', text)
+        if name_match:
+            name = re.split(r'(?i)\s+(?:age|gender|sex|id|weight|है|अहे)\b', name_match.group(1))[0].strip(' .')
 
         age = ""
         # Handle: "Age is 20", "20 years old", "उम्र २०", "२० साल"
@@ -85,8 +80,8 @@ class MedicalDataExtractor:
         }
         
         HISTORY_MAP = {
-            "diabetes": ["diabetes", "sugar", "मधुमेह", "शुगर"],
-            "hypertension": ["hypertension", "bp", "उच्च रक्तचाप", "बीपी"],
+            "diabetes": ["diabetes", "मधुमेह", "शुगर"],
+            "hypertension": ["hypertension", "उच्च रक्तचाप"],
             "asthma": ["asthma", "अस्थमा", "दमा"],
             "heart disease": ["heart disease", "दिल की बीमारी"],
             "smoking": ["smoking", "धूम्रपान", "सिगरेट"],
@@ -108,9 +103,8 @@ class MedicalDataExtractor:
             "age": age,
             "gender": gender,
             "vitals": vitals,
-            "symptoms": list(set(found_symptoms)),
-            "medical_history": list(set(found_history)),
+            "symptoms": found_symptoms,
+            "medical_history": found_history,
             "raw_text": text
         }
-        print(f"--- [DEBUG] EXTRACTION RESULT: {res} ---\n")
         return res

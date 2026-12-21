@@ -1,12 +1,12 @@
-fastapi
-uvicorn
-pydantic
+fastapi==0.115.12
+starlette==0.46.2
+uvicorn==0.34.2
+pydantic==2.11.4
 scikit-learn
 pandas
 numpy
-pytesseract
+pytesseract==0.3.13
 Pillow
 python-multipart
 mnemonic
 web3
-easyocr

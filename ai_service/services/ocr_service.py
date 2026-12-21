@@ -1,193 +1,122 @@
-
 import os
 import io
 import logging
-import tempfile
 from threading import Lock
-from PIL import Image
 
-# Configure logging
+from PIL import Image, ImageOps, ImageFilter
+import pytesseract
+
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Reduce unnecessary CPU thread usage
-os.environ.setdefault("OMP_NUM_THREADS", "1")
-os.environ.setdefault("MKL_NUM_THREADS", "1")
-os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 
-# Lazy loading variables
-reader = None
-reader_lock = Lock()
 ocr_lock = Lock()
 
-# Check whether Tesseract is available
-try:
-    import pytesseract
-    TESSERACT_AVAILABLE = True
-except ImportError:
-    TESSERACT_AVAILABLE = False
+MAX_FILE_SIZE = 10 * 1024 * 1024
+MAX_PIXELS = 20_000_000
 
+# Optional local Windows Tesseract configuration
+tesseract_path = os.getenv("TESSERACT_CMD")
 
-def get_easyocr_reader():
-    """
-    Initialize EasyOCR only when OCR is requested.
-    Reuse the same reader for subsequent requests.
-    """
-    global reader
+if tesseract_path:
+    pytesseract.pytesseract.tesseract_cmd = tesseract_path
+elif os.name == "nt":
+    default_path = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 
-    with reader_lock:
-        if reader is None:
-            logger.info("Initializing EasyOCR model...")
-
-            import easyocr
-            import torch
-
-            torch.set_num_threads(1)
-
-            reader = easyocr.Reader(
-                ['en'],
-                gpu=False,
-                verbose=False
-            )
-
-            logger.info("EasyOCR initialized successfully.")
-
-    return reader
+    if os.path.exists(default_path):
+        pytesseract.pytesseract.tesseract_cmd = default_path
 
 
 class OCRService:
-    """
-    OCR service with lazy loading and multi-engine support.
-
-    Priority:
-    1. EasyOCR
-    2. Tesseract fallback
-    """
 
     @staticmethod
     def extract_text(file_path_or_bytes):
 
-        text = ""
-        engine_used = "none"
-        temp_path = None
-
-        logger.info("OCR request started.")
+        logger.info("OCR request started")
 
         try:
-            # Step 1: Prepare the input image
+            # Step 1: Verify Tesseract installation
+            version = pytesseract.get_tesseract_version()
+            logger.info("Tesseract version: %s", version)
+
+            # Step 2: Load uploaded image
             if isinstance(file_path_or_bytes, bytes):
 
-                # Limit uploaded image size to 10 MB
-                if len(file_path_or_bytes) > 10 * 1024 * 1024:
-                    raise ValueError("Image exceeds 10 MB limit.")
+                if len(file_path_or_bytes) > MAX_FILE_SIZE:
+                    raise ValueError("File exceeds 10 MB limit")
 
                 source = io.BytesIO(file_path_or_bytes)
 
             else:
                 source = file_path_or_bytes
 
-            # Step 2: Validate and resize the image
-            with Image.open(source) as image:
+            with Image.open(source) as original:
 
-                if image.width * image.height > 20_000_000:
-                    raise ValueError("Image resolution is too large.")
+                if original.width * original.height > MAX_PIXELS:
+                    raise ValueError("Image resolution is too large")
 
-                image = image.convert("RGB")
+                image = ImageOps.exif_transpose(original)
 
-                # Reduce memory usage for large images
-                image.thumbnail((1600, 1600))
-
-                with tempfile.NamedTemporaryFile(
-                    delete=False,
-                    suffix=".png"
-                ) as tmp:
-                    temp_path = tmp.name
-
-                image.save(temp_path, format="PNG")
-
-            target = temp_path
-
-            # Process one OCR request at a time
-            with ocr_lock:
-
-                # Step 3: Try EasyOCR
-                try:
-                    logger.info("Attempting EasyOCR...")
-
-                    ocr_reader = get_easyocr_reader()
-
-                    results = ocr_reader.readtext(
-                        target,
-                        batch_size=1,
-                        workers=0,
-                        detail=0,
-                        paragraph=False
+                # Handle transparent PNG images
+                if image.mode in ("RGBA", "LA") or "transparency" in image.info:
+                    rgba = image.convert("RGBA")
+                    background = Image.new(
+                        "RGBA", rgba.size, "white"
                     )
+                    background.alpha_composite(rgba)
+                    image = background.convert("RGB")
+                else:
+                    image = image.convert("RGB")
 
-                    text = " ".join(results).strip()
+                image.thumbnail((2600, 2600))
 
-                    if text:
-                        engine_used = "easyocr"
+                # Step 3: Improve image quality
+                gray = ImageOps.grayscale(image)
+                gray = ImageOps.autocontrast(gray)
 
-                        logger.info(
-                            "EasyOCR completed. Characters: %d",
-                            len(text)
-                        )
+                enhanced = gray.filter(
+                    ImageFilter.SHARPEN
+                )
 
-                except Exception as e:
-                    logger.warning(
-                        "EasyOCR failed: %s",
-                        type(e).__name__
-                    )
+                # Step 4: Perform OCR
+                with ocr_lock:
 
-                # Step 4: Fallback to Tesseract
-                if len(text.strip()) < 15 and TESSERACT_AVAILABLE:
+                    text = pytesseract.image_to_string(
+                        enhanced,
+                        lang="eng",
+                        config="--oem 3 --psm 6",
+                        timeout=30
+                    ).strip()
 
-                    try:
-                        logger.info("Attempting Tesseract fallback...")
+                    # Retry with automatic page segmentation
+                    if len(text) < 30:
 
-                        with Image.open(target) as image:
+                        alternative = pytesseract.image_to_string(
+                            gray,
+                            lang="eng",
+                            config="--oem 3 --psm 3",
+                            timeout=30
+                        ).strip()
 
-                            fallback_text = pytesseract.image_to_string(
-                                image,
-                                lang="eng",
-                                config="--psm 6",
-                                timeout=20
-                            ).strip()
+                        if len(alternative) > len(text):
+                            text = alternative
 
-                        # Preserve EasyOCR output if it is better
-                        if len(fallback_text) > len(text):
-                            text = fallback_text
-                            engine_used = "tesseract"
+            # Step 5: Validate output
+            if not text:
+                logger.warning("No readable text detected")
+                return "", "none"
 
-                        logger.info("Tesseract processing completed.")
-
-                    except Exception as e:
-                        logger.warning(
-                            "Tesseract failed: %s",
-                            type(e).__name__
-                        )
-
-        except Exception as e:
-            logger.error(
-                "OCR processing failed: %s",
-                type(e).__name__
+            logger.info(
+                "OCR successful. Characters extracted: %d",
+                len(text)
             )
 
-        finally:
-            # Step 5: Clean up temporary files
-            if temp_path and os.path.exists(temp_path):
+            return text, "tesseract"
 
-                try:
-                    os.unlink(temp_path)
-
-                except OSError:
-                    logger.warning("Temporary file cleanup failed.")
-
-        logger.info("OCR engine used: %s", engine_used)
-
-        if engine_used == "none":
-            logger.warning("No readable text extracted.")
-
-        logger.info("OCR request completed.")
-
-        return text.strip(), engine_used
+        except Exception as exc:
+            logger.error(
+                "OCR failed. Error type: %s",
+                type(exc).__name__
+            )
+            raise

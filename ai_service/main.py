@@ -1,7 +1,11 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
+import logging
 from pydantic import BaseModel
 from typing import Optional
+from PIL import UnidentifiedImageError
+import os
 import uvicorn
 import io
 import re
@@ -13,12 +17,12 @@ try:
 except ImportError:
     TESSERACT_AVAILABLE = False
 
-app = FastAPI(title="MedIntel CDSS AI Service", version="2.0.0")
+app = FastAPI(title="MedIntel CDSS AI Service", version="2.0.1")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=os.getenv("CORS_ORIGINS", "*").split(","),
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -114,12 +118,23 @@ TREATMENT_MAP = {
 
 @app.get("/")
 def read_root():
-    return {"message": "MedIntel CDSS AI Service", "version": "2.0.0"}
+    return {"message": "MedIntel CDSS AI Service", "version": "2.0.1"}
 
 from services.pipeline import process_medical_document
 from services.extractor_service import MedicalDataExtractor
 
 # Demographics or vitals extraction is now centralized in services.extractor_service
+
+@app.get("/health")
+def health():
+    try:
+        version = str(pytesseract.get_tesseract_version())
+        if "eng" not in pytesseract.get_languages():
+            raise RuntimeError("English language data missing")
+        return {"status": "ok", "ocr": "tesseract", "version": version}
+    except Exception:
+        raise HTTPException(status_code=503, detail="OCR engine unavailable")
+
 
 @app.post("/analyze-case")
 def analyze_case(data: CaseAnalysisRequest):
@@ -267,31 +282,46 @@ async def extract_patient_info_endpoint(data: ExtractionRequest):
         "spO2": smart_data.get("vitals", {}).get("spo2", "")
     }
 
+@app.post("/ocr")
 @app.post("/api/ocr/extract")
 async def extract_api_endpoint(file: UploadFile = File(...)):
-    """Standardized Production OCR Endpoint for Magic Fill"""
-    contents = await file.read()
-    pipeline_res = process_medical_document(contents)
-    
-    # Standardized output mapping
-    data = pipeline_res["data"]
-    
-    return {
-        "name": data.get("name", ""),
-        "age": data.get("age", ""),
-        "gender": data.get("gender", ""),
-        "vitals": data.get("vitals", {
-            "bp": "",
-            "hr": "",
-            "temp": "",
-            "spo2": ""
-        }),
-        "symptoms": data.get("symptoms", []),
-        "medical_history": data.get("medical_history", []),
-        "raw_text": pipeline_res.get("raw_text", "")
-    }
+    """Extract medical information from a supported image."""
+    try:
+        if file.content_type not in {"image/jpeg", "image/png", "image/webp", "image/bmp", "image/tiff"}:
+            raise HTTPException(status_code=415, detail="Upload a supported image file.")
+        contents = await file.read(10 * 1024 * 1024 + 1)
+        if not contents:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+        if len(contents) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Image exceeds 10 MB.")
+        pipeline_res = await run_in_threadpool(process_medical_document, contents)
+        raw_text = (pipeline_res.get("raw_text") or "").strip()
+        if not raw_text:
+            raise HTTPException(status_code=422, detail="No readable text extracted. Check image quality and OCR engine logs.")
+        data = pipeline_res.get("data") or {}
+        return {
+            "success": True,
+            "name": data.get("name", ""),
+            "age": data.get("age", ""),
+            "gender": data.get("gender", ""),
+            "vitals": data.get("vitals", {}),
+            "symptoms": data.get("symptoms", []),
+            "medical_history": data.get("medical_history", []),
+            "raw_text": raw_text,
+            "engine": pipeline_res.get("engine", "tesseract")
+        }
+    except HTTPException:
+        raise
+    except (UnidentifiedImageError, ValueError, Image.DecompressionBombError):
+        raise HTTPException(status_code=422, detail="Invalid or oversized image.")
+    except pytesseract.TesseractNotFoundError:
+        raise HTTPException(status_code=503, detail="OCR engine unavailable.")
+    except Exception as exc:
+        logging.getLogger(__name__).error("OCR pipeline failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="OCR processing failed on the server.") from exc
+    finally:
+        await file.close()
 
-@app.post("/ocr")
 
 @app.post("/nlp_query")
 def nlp_query(data: NLPQuery):
